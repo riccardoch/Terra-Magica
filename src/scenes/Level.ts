@@ -289,6 +289,14 @@ interface Stuck {
   /** What holds it, drawn over it (a ghost net, smog) or under it (a stump, a floe). */
   cover?: Phaser.GameObjects.Image;
 }
+/** Words of advice left where they were said: come near and press talk to read them again. */
+interface Echo {
+  x: number;
+  y: number;
+  lines: () => Line[];
+  img: Phaser.GameObjects.Image;
+  glow: Phaser.GameObjects.Image;
+}
 /** An animal freed but still hungry: it stays where it was, and comes with you once it has had its food. */
 interface Waiting {
   s: Phaser.GameObjects.Sprite;
@@ -559,6 +567,9 @@ export class LevelScene extends Phaser.Scene {
   private ideas: Idea[] = [];
   private pools: Pool[] = [];
   private triggers: Trigger[] = [];
+  private echoes: Echo[] = [];
+  /** Near words of advice that can be read again (the talk button shows). */
+  nearEcho?: Echo;
   private checkpoints: Checkpoint[] = [];
   private bridgeCells: [number, number][] = [];
   private exit?: Phaser.GameObjects.Sprite;
@@ -716,6 +727,8 @@ export class LevelScene extends Phaser.Scene {
     this.gates = [];
     this.pools = [];
     this.triggers = [];
+    this.echoes = [];
+    this.nearEcho = undefined;
     this.checkpoints = [];
     this.bridgeCells = [];
     this.trail = [];
@@ -838,6 +851,8 @@ export class LevelScene extends Phaser.Scene {
     this.makeGroups();
     this.parseEntities(rows);
     this.hideHeart();
+    // Lumi's advice heard on an earlier visit is still there to read again
+    for (const tr of this.triggers) if (tr.kind === 'L' && tr.done) this.addEcho(tr.x, tr.y, () => lines(tr.key));
     if (this.def.sea) this.makeSea(this.def.sea);
     if (this.def.space) this.makeVoid(this.def.space);
     this.makeWater();
@@ -2245,6 +2260,7 @@ export class LevelScene extends Phaser.Scene {
     if (this.busy || this.finished) return void this.time.delayedCall(800, () => this.say(ls, done));
     this.busy = true;
     this.physics.pause();
+    this.addEcho(this.player.x, this.player.y, () => ls, true);
     this.ui.dialog(ls, this.portraitOf(), () => {
       this.physics.resume();
       this.busy = false;
@@ -2411,7 +2427,9 @@ export class LevelScene extends Phaser.Scene {
       }
     }
     s.setPosition(mx, p.y).setFlipX(this.facing < 0).setAlpha(p.alpha);
-    s.play(Math.abs(b.velocity.x) > 20 || (!onGround && way !== 'dig') ? `${this.form}-run` : `${this.form}-idle`, true);
+    // a bird in the air beats its wings
+    const fly = !onGround && this.anims.exists(`${this.form}-fly`);
+    s.play(fly ? `${this.form}-fly` : Math.abs(b.velocity.x) > 20 || (!onGround && way !== 'dig') ? `${this.form}-run` : `${this.form}-idle`, true);
   }
 
   /** An animal who shows the way: it waits for you, then goes on to its next stop. */
@@ -6517,11 +6535,43 @@ export class LevelScene extends Phaser.Scene {
     const tt = this.talkTarget;
     const b = this.basin;
     this.nearBasin = !tt && !!b && Math.abs(p.x - b.x) < 30 && Math.abs(p.y - (b.y - 16)) < 30;
-    this.talkBubble.setVisible(!!tt || this.nearBasin);
+    const ec = !tt && !this.nearBasin ? this.echoes.find((o) => Math.abs(p.x - o.x) < 24 && Math.abs(p.y - o.y) < 30) : undefined;
+    this.nearEcho = ec;
+    for (const o of this.echoes) o.img.setVisible(o !== ec);
+    this.talkBubble.setVisible(!!tt || this.nearBasin || !!ec);
     if (tt) this.talkBubble.setPosition(tt.s.x, tt.s.y - 30 + Math.sin(this.time.now / 150) * 2);
     else if (b && this.nearBasin) this.talkBubble.setPosition(b.x, b.y - 30 + Math.sin(this.time.now / 150) * 2);
+    else if (ec) this.talkBubble.setPosition(ec.x, ec.y - 26 + Math.sin(this.time.now / 150) * 2);
     if (tt && talkPressed) this.talkTo(tt);
     else if (this.nearBasin && talkPressed) this.openBrew();
+    else if (ec && talkPressed) this.readEcho(ec);
+  }
+
+  /**
+   * Leaves the words just said at a spot, as a small glowing speech bubble: skipped by mistake, they can be read
+   * again there. A newer one close by takes the place of the older.
+   */
+  private addEcho(x: number, y: number, ls: () => Line[], fresh = false): void {
+    const old = this.echoes.find((o) => Math.abs(o.x - x) < 40 && Math.abs(o.y - y) < 40);
+    if (old) {
+      old.lines = ls;
+      return;
+    }
+    const img = this.glowy(this.add.image(x, y - 22, 'bubbleDots').setTint(0xe8ff6a).setAlpha(0.75).setDepth(4));
+    const glow = this.glowy(this.add.image(x, y - 22, 'glow').setBlendMode('ADD').setTint(0xe8ff6a).setScale(0.5).setAlpha(0.25).setDepth(3));
+    this.tweens.add({ targets: [img, glow], y: y - 25, duration: 900, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+    this.echoes.push({ x, y, lines: ls, img, glow });
+    if (fresh) this.time.delayedCall(400, () => this.toastOnce('echo', `💬 ${t('echoHint')}`, 600000, '#e8ff6a'));
+  }
+
+  private readEcho(ec: Echo): void {
+    this.closeWheel();
+    this.busy = true;
+    this.physics.pause();
+    this.ui.dialog(ec.lines(), this.portraitOf(), () => {
+      this.physics.resume();
+      this.busy = false;
+    });
   }
 
   private portraitOf(npcKey?: string) {
@@ -6659,6 +6709,7 @@ export class LevelScene extends Phaser.Scene {
           );
           return;
         }
+        if (tr.kind === 'L') this.addEcho(tr.x, tr.y, () => lines(tr.key), true);
         const spell = this.def.learn?.[tr.kind === 'M' ? 'fade' : tr.key];
         if (spell) this.learnSpell(spell, resume);
         else resume();

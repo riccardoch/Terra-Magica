@@ -44,6 +44,19 @@ function frog(f: number): Pix {
 function heron(f: number): Pix {
   const p = new Pix(FRAME_W, FRAME_H);
   const legs = 0xc8a050;
+  if (f >= 3) {
+    // in flight: the neck folded back, the legs trailing straight behind
+    p.line(7, 17, 1, 19, legs);
+    p.ellipseShaded(12, 16, 6, 3, 0x9aa8b8);
+    p.line(10, 14, 4, flap(f, 14, 4), 0x6a7888); // far wing
+    p.ellipseShaded(17, 13, 2.5, 2, 0xe0e6ee);
+    p.line(19, 13, 23, 14, 0xe0b040); // beak
+    p.line(16, 12, 13, 11, 0x2a2a34); // crest
+    p.set(18, 12, 0x1a1a24);
+    p.line(12, 15, 9, flap(f, 15, 3), 0xc0c8d4); // near wing
+    p.outline();
+    return p;
+  }
   const st = f === 2 ? 2 : 0;
   p.line(10 - st, 20, 10 - st, 31, legs);
   p.line(13 + st, 20, 13 + st, 31, legs);
@@ -115,8 +128,16 @@ function seal(f: number): Pix {
 
 // ---------------------------------------------------------------------------------------------
 // The animals of the later levels. Frame 0 idle, 1 call/cast, 2 run, walk or fly. Facing right.
+// The birds also have frames 3, 4, 5: a wingbeat in flight (wings up, level, down), see BIRDS.
 // ---------------------------------------------------------------------------------------------
 const INK = 0x1a1a24;
+/**
+ * Where a wing's tip goes in a wingbeat: frames 2 and 3 have it up as drawn (`y2`), 4 a little above the
+ * shoulder (`y1`), 5 swept down below the body.
+ */
+function flap(f: number, y1: number, y2: number): number {
+  return f <= 3 ? y2 : f === 4 ? Math.round(y1 - (y1 - y2) * 0.2) : Math.round(y1 + (y1 - y2) * 0.55);
+}
 /** A small eye with a catch-light. */
 function eye(p: Pix, x: number, y: number, c = INK): void {
   p.set(x, y, c);
@@ -184,14 +205,14 @@ function orangutan(f: number): Pix {
 function parrot(f: number): Pix {
   const p = new Pix(FRAME_W, FRAME_H);
   const g = 0x3fb04a;
-  if (f === 2) {
+  if (f >= 2) {
     p.ellipseShaded(12, 16, 5, 3, g);
     p.ellipseShaded(17, 13, 3, 3, 0xe84a3a);
     p.rect(19, 13, 3, 2, 0xe8c060);
     p.line(8, 17, 0, 20, g); // tail
-    p.line(10, 14, 5, 4, 0x3a6ac8); // wings up
-    p.line(12, 14, 9, 3, 0x3a6ac8);
-    p.line(11, 14, 15, 5, 0x5a8ae8);
+    p.line(10, 14, 5, flap(f, 14, 4), 0x3a6ac8); // wings
+    p.line(12, 14, 9, flap(f, 14, 3), 0x3a6ac8);
+    p.line(11, 14, 15, flap(f, 14, 5), 0x5a8ae8);
     p.set(17, 12, INK);
     p.outline();
     return p;
@@ -215,6 +236,23 @@ function parrot(f: number): Pix {
 function flamingo(f: number): Pix {
   const p = new Pix(FRAME_W, FRAME_H);
   const c = 0xf08aa8;
+  if (f >= 3) {
+    // in flight: neck stretched forward, legs stretched back, black flight feathers
+    p.line(7, 17, 0, 18, 0xe8789a);
+    p.ellipseShaded(11, 16, 5, 3, c);
+    const far = flap(f, 15, 5);
+    p.line(9, 15, 4, far, 0xd06088);
+    p.line(4, far, 3, far + (far < 15 ? -1 : 1), INK);
+    p.line(15, 15, 20, 13, 0xf8a8c0); // neck
+    p.ellipseShaded(21, 12, 2, 2, 0xf8a8c0);
+    p.line(22, 13, 23, 15, 0x2a2a34); // bent beak
+    p.set(21, 11, INK);
+    const near = flap(f, 15, 4);
+    p.line(11, 15, 8, near, c);
+    p.line(8, near, 7, near + (near < 15 ? -1 : 1), INK);
+    p.outline();
+    return p;
+  }
   const st = f === 2 ? 2 : 0;
   p.line(10 - st, 19, 10 - st, 31, 0xe8789a);
   if (f === 1) p.line(13, 19, 15, 24, 0xe8789a), p.line(15, 24, 12, 25, 0xe8789a); // one leg tucked
@@ -260,16 +298,17 @@ function owl(f: number): Pix {
   const p = new Pix(FRAME_W, FRAME_H);
   const c = 0x7a6a90;
   const star = 0xfff0a0;
-  if (f === 2) {
+  if (f >= 2) {
     p.ellipseShaded(12, 17, 4, 4, c);
     p.ellipse(16, 14, 3, 3, lighten(c, 0.1));
     p.set(17, 13, 0xf0d040);
-    p.line(10, 15, 4, 6, darken(c, 0.85)); // wings up
-    p.line(11, 15, 7, 4, c);
-    p.line(13, 15, 15, 6, lighten(c, 0.15));
+    p.line(10, 15, 4, flap(f, 15, 6), darken(c, 0.85)); // wings
+    p.line(11, 15, 7, flap(f, 15, 4), c);
+    p.line(13, 15, 15, flap(f, 15, 6), lighten(c, 0.15));
     p.line(9, 20, 6, 24, darken(c, 0.8));
-    p.set(6, 8, star);
-    p.set(8, 6, 0xa8d8ff);
+    // star specks on the raised wing (they go down with it)
+    p.set(6, flap(f, 15, 8), star);
+    p.set(8, flap(f, 15, 6), 0xa8d8ff);
     p.set(12, 18, star);
     p.outline();
     return p;
@@ -301,6 +340,7 @@ function owl(f: number): Pix {
 
 /** A swift: small, dark, long crescent wings. Always in the air. */
 function swift(f: number): Pix {
+  if (f >= 3) return swift([1, 0, 2][f - 3]); // its wingbeat: high, back, down
   const p = new Pix(FRAME_W, FRAME_H);
   const c = 0x4a4a6e;
   const y = f === 1 ? 15 : 17;
@@ -496,13 +536,13 @@ function kingfisher(f: number): Pix {
   const p = new Pix(FRAME_W, FRAME_H);
   const b = 0x2a9ae0;
   const o = 0xf08a3a;
-  if (f === 2) {
+  if (f >= 2) {
     p.ellipseShaded(11, 16, 5, 3, b);
     p.ellipse(11, 18, 4, 1.5, o);
     p.ellipseShaded(16, 14, 3, 3, b);
     p.line(18, 14, 23, 15, INK);
-    p.line(9, 14, 3, 8, 0x1a6ab8); // wings up
-    p.line(11, 14, 8, 6, 0x3ab8f0);
+    p.line(9, 14, 3, flap(f, 14, 8), 0x1a6ab8); // wings
+    p.line(11, 14, 8, flap(f, 14, 6), 0x3ab8f0);
     p.set(17, 13, INK);
     p.outline();
     return p;
@@ -684,15 +724,18 @@ function stork(f: number): Pix {
   const p = new Pix(FRAME_W, FRAME_H);
   const w = 0xf4f4f8;
   const red = 0xe8483a;
-  if (f === 2) {
+  if (f >= 2) {
     p.ellipseShaded(11, 17, 5, 3, w);
     p.ellipseShaded(17, 14, 2.5, 2.5, w);
     p.line(19, 14, 23, 16, red);
     p.line(8, 17, 3, 21, red); // legs trailing
-    p.line(12, 14, 6, 4, w); // wings up with black tips
-    p.line(13, 14, 10, 3, w);
-    p.line(6, 4, 4, 2, INK);
-    p.line(10, 3, 9, 1, INK);
+    // wings with black tips
+    const a = flap(f, 14, 4);
+    const b = flap(f, 14, 3);
+    p.line(12, 14, 6, a, w);
+    p.line(13, 14, 10, b, w);
+    p.line(6, a, 4, a + (a < 14 ? -2 : 2), INK);
+    p.line(10, b, 9, b + (b < 14 ? -2 : 2), INK);
     p.set(18, 13, INK);
     p.outline();
     return p;
@@ -1019,12 +1062,12 @@ function salamander(f: number): Pix {
 function eagle(f: number): Pix {
   const p = new Pix(FRAME_W, FRAME_H);
   const c = 0x6a4a2a;
-  if (f === 2) {
+  if (f >= 2) {
     p.ellipseShaded(12, 16, 5, 3, c);
-    p.line(8, 15, 1, 9, darken(c, 0.8));
-    p.line(9, 14, 3, 7, c);
-    p.line(15, 14, 22, 8, lighten(c, 0.15));
-    p.line(14, 15, 20, 7, c);
+    p.line(8, 15, 1, flap(f, 15, 9), darken(c, 0.8));
+    p.line(9, 14, 3, flap(f, 14, 7), c);
+    p.line(15, 14, 22, flap(f, 14, 8), lighten(c, 0.15));
+    p.line(14, 15, 20, flap(f, 15, 7), c);
     p.ellipse(17, 14, 2.5, 2, 0xe8d8b0);
     p.line(19, 14, 21, 15, 0xe0b040);
     p.set(18, 13, 0x1a1a24);
@@ -1182,20 +1225,27 @@ function basin(): Pix {
   return p;
 }
 
+/** The birds, with a wingbeat in frames 3-5; the waders walk on the ground and fly only in the air. */
+export const BIRDS: AnimalKey[] = ['parrot', 'heron', 'swift', 'eagle', 'kingfisher', 'owl', 'stork', 'flamingo'];
+const WADERS: AnimalKey[] = ['heron', 'flamingo'];
+
 export function makeAnimals(scene: Phaser.Scene): void {
   const draw: Record<AnimalKey, (f: number) => Pix> = {
     frog, heron, turtle, dolphin, seal,
     sloth, orangutan, parrot, flamingo, beaver, owl, swift, bees, deer, fennec, giraffe, beluga, polarbear, arcticfox, kingfisher, crab, octopus, clownfish, manta, wolf, horse, stork, salamander, eagle, marmot, ibex, mole,
   };
   for (const k of ANIMALS) {
-    addSheet(scene, k, [0, 1, 2].map((f) => draw[k](f)));
+    const bird = BIRDS.includes(k);
+    addSheet(scene, k, (bird ? [0, 1, 2, 3, 4, 5] : [0, 1, 2]).map((f) => draw[k](f)));
     const mk = (name: string, frames: number[], rate: number) => {
       const key = `${k}-${name}`;
       if (scene.anims.exists(key)) scene.anims.remove(key);
       scene.anims.create({ key, frames: frames.map((frame) => ({ key: k, frame })), frameRate: rate, repeat: -1 });
     };
     mk('idle', [0, 0, 0, 1], 3);
-    mk('run', [0, 2], 8);
+    // a bird beats its wings: those that move by flying do it to go anywhere, the waders only in the air
+    mk('run', bird && !WADERS.includes(k) ? [3, 4, 5, 4] : [0, 2], bird && !WADERS.includes(k) ? 12 : 8);
+    if (bird) mk('fly', [3, 4, 5, 4], 12);
     mk('cast', [1], 4);
   }
   addSheet(scene, 'ingredients', INGREDIENTS.map((_, i) => ingredient(i)));

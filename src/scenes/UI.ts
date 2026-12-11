@@ -944,7 +944,7 @@ export class UIScene extends Phaser.Scene {
       this.bossBar.fillStyle(0x140c24, 0.9).fillRoundedRect(W / 2 - 202, 38, 404, 18, 6);
       this.bossBar.fillStyle(0xff7a1a, 1).fillRoundedRect(W / 2 - 200, 40, 400 * (b.hp / b.maxHp), 14, 5);
     }
-    this.talkBtn?.setVisible((!!L.talkTarget || L.nearBasin) && !this.dialogOpen && !this.overlay);
+    this.talkBtn?.setVisible((!!L.talkTarget || L.nearBasin || !!L.nearEcho) && !this.dialogOpen && !this.overlay);
     this.cycleBtn?.setVisible(L.usableSpells().length > 1);
     this.carpetBtn?.setVisible(L.magicOn && L.known.includes('carpet') && !L.form);
     this.morphBtn?.setVisible(L.formChoices().length > 1);
