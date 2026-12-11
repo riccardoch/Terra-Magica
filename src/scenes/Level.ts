@@ -6,7 +6,8 @@ import { rng, mix } from '../gfx/pixel';
 import { vary, harden } from '../levels/vary';
 import { lines, t, speakerName, type Line } from '../i18n';
 import { save, persist, world, difficulty, spellOrder } from '../state';
-import { pad, releaseAll, lastDevice } from '../input';
+import { pad, releaseAll, lastDevice, touchControls } from '../input';
+import { rumbleNow } from '../haptics';
 import { stick } from '../gamepad';
 import { GIFTS, heroLevel, heroHearts, hasGift, levelPerks } from '../growth';
 import { forms, visitors, WAY_OF, FOODS, foodOf, type Way } from '../forms';
@@ -627,6 +628,7 @@ export class LevelScene extends Phaser.Scene {
   private camX = 0;
   private camY = 0;
   private shake = 0;
+  private shakeFelt = 0; // the shake of the frame before: a rise is a new jolt, felt as a vibration
   private lastToast: Record<string, number> = {};
   private freed = 0;
   private carpet!: Phaser.GameObjects.Sprite;
@@ -2769,6 +2771,7 @@ export class LevelScene extends Phaser.Scene {
 
     if (p.y > this.worldH + 30) {
       this.hp--;
+      rumbleNow(0.8, 220);
       sfx.hurt();
       this.respawn();
     }
@@ -3052,14 +3055,17 @@ export class LevelScene extends Phaser.Scene {
     if (!this.player) return;
     // The view helps the player. On a touch screen the buttons cover the bottom corners, so the hero stands
     // higher on the screen and the view looks further ahead; in a long fall it looks down to show the landing.
-    const touch = lastDevice === 'touch';
+    const touch = touchControls();
     const vy = (this.player.body as Phaser.Physics.Arcade.Body).velocity.y;
     const down = this.flying ? 0 : Phaser.Math.Clamp((vy - 300) * 0.4, 0, 70);
     const tx = Phaser.Math.Clamp(this.player.x - VIEW_W / 2 + this.facing * (touch ? 64 : 40), 0, this.worldW - VIEW_W);
     const ty = Phaser.Math.Clamp(this.player.y - VIEW_H * (touch ? 0.5 : 0.62) + down, 0, this.worldH - VIEW_H + (touch ? UNDER : 0));
     this.camX = snap ? tx : this.camX + (tx - this.camX) * 0.1;
     this.camY = snap ? ty : this.camY + (ty - this.camY) * 0.1;
+    // a new jolt (the ground trembles, a hit, a great one turned back): the phone or the controller feels it
+    if (this.shake > this.shakeFelt + 0.5) rumbleNow(Math.min(1, this.shake / 10), 60 + this.shake * 25);
     this.shake = Math.max(0, this.shake - 0.4);
+    this.shakeFelt = this.shake;
     const sx = (Math.random() - 0.5) * this.shake;
     const sy = (Math.random() - 0.5) * this.shake;
     const L = Math.round(this.camX + sx);
@@ -6638,6 +6644,7 @@ export class LevelScene extends Phaser.Scene {
     this.hp -= n;
     this.invuln = 1.3;
     this.shake = 5;
+    rumbleNow(0.8, 220);
     sfx.hurt();
     const b = this.player.body as Phaser.Physics.Arcade.Body;
     b.setVelocity(Math.sign(this.player.x - fromX || 1) * 150, -200);

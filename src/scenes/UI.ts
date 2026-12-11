@@ -1,8 +1,9 @@
 import Phaser from 'phaser';
 import { save, persist, difficulty, spellOrder } from '../state';
 import { t, speakerName, type Line } from '../i18n';
-import { pad, releaseAll, lastDevice, slotKey, type PadKey, type Device } from '../input';
+import { pad, releaseAll, lastDevice, slotKey, touchControls, HAS_TOUCH, type PadKey, type Device } from '../input';
 import { button, txt, panel, keyHint, PHONE, W, H, RES } from '../ui';
+import { rumbleNow } from '../haptics';
 import { SPELLS, type SpellId } from '../spells';
 import { forms, WAY_OF } from '../forms';
 import { showBestiary } from './bestiary';
@@ -38,6 +39,7 @@ export class UIScene extends Phaser.Scene {
   private bossBar!: Phaser.GameObjects.Graphics;
   private bossLabel!: Phaser.GameObjects.Text;
   private touchLayer?: Phaser.GameObjects.Container;
+  private touchWasOn = false;
   private talkBtn?: Phaser.GameObjects.Container;
   private overlay?: Phaser.GameObjects.Container;
   private hudItems: Phaser.GameObjects.GameObject[] = [];
@@ -184,8 +186,8 @@ export class UIScene extends Phaser.Scene {
     });
 
     // ---- touch controls ----
-    const touch = this.sys.game.device.input.touch || location.search.includes('touch');
-    if (touch) this.makeTouch();
+    // made on every touch screen: touchControls() decides when they are shown
+    if (HAS_TOUCH) this.makeTouch();
 
     // ---- dialogue box ----
     this.dlg = this.add.container(0, 0).setVisible(false).setDepth(50);
@@ -345,7 +347,7 @@ export class UIScene extends Phaser.Scene {
     const list = L.usableSpells();
     const pw = L.power();
     // too many to fit: a page of them, with an arrow at each end; the page follows the chosen spell
-    const touch = !!this.touchLayer;
+    const touch = touchControls();
     const paged = list.length > (touch ? 7 : 14);
     const vis = paged ? (touch ? 6 : 13) : list.length;
     if (!paged) this.barOff = 0;
@@ -357,13 +359,13 @@ export class UIScene extends Phaser.Scene {
     this.barSel = L.selected;
     this.barOff = Math.max(0, Math.min(this.barOff, list.length - vis));
     const off = this.barOff;
-    const sig = `${list.join(',')}|${L.selected}|${lastDevice}|${pw}|${off}`;
+    const sig = `${list.join(',')}|${L.selected}|${lastDevice}|${pw}|${off}|${touch}`;
     if (sig === this.spellSig) return;
     this.spellSig = sig;
     const c = this.spellBar;
     c.removeAll(true);
     // at the bottom, so it never covers the messages under the HUD; on touch, between the arrows and the buttons
-    c.setPosition(this.touchLayer ? 276 : 0, H - 82 - 108); // clear of the right arrow and its touch area
+    c.setPosition(touch ? 276 : 0, H - 82 - 108); // clear of the right arrow and its touch area
     const name = txt(this, 22, 158, t(`sp_${L.selected}_name`), 16, '#fff2a8').setOrigin(0, 0.5);
     const hint = keyHint(this, 30 + name.width, 158, this.howParts(L.selected, lastDevice, true), lastDevice, 13);
     // the people with you make the magic stronger
@@ -682,6 +684,7 @@ export class UIScene extends Phaser.Scene {
         listening = false;
         sfx.blocked();
         this.cameras.main.shake(160, 0.004);
+        rumbleNow(0.25, 60);
         // the circle goes dim and the notes scatter like ash
         brighten(0);
         for (const cl of cells) this.add.particles(0, 0, 'spark', { x: cl.x, y: sy, speed: 40, lifespan: 500, scale: { start: 1, end: 0 }, tint: 0x6a6a80, emitting: false }).setDepth(86).explode(5);
@@ -951,7 +954,14 @@ export class UIScene extends Phaser.Scene {
     this.refreshSpellBar();
     this.refreshWheel();
     this.refreshFormWheel();
-    this.touchLayer?.setVisible(!this.dialogOpen && !this.overlay);
+    if (this.touchLayer) {
+      const show = touchControls() && !this.dialogOpen && !this.overlay;
+      // the buttons go away under a finger (a controller took over): nothing stays pressed
+      const on = touchControls();
+      if (this.touchWasOn && !on) releaseAll();
+      this.touchWasOn = on;
+      this.touchLayer.setVisible(show);
+    }
     this.hudItems.forEach((o) => (o as unknown as Phaser.GameObjects.Components.Visible).setVisible(!this.dialogOpen));
   }
 
@@ -994,6 +1004,7 @@ export class UIScene extends Phaser.Scene {
       pic.clearTint();
       this.cameras.main.flash(220, 255, 240, 220);
       this.cameras.main.shake(320, 0.012);
+      rumbleNow(1, 400);
       sfx.thunder(0.9);
       this.tweens.add({ targets: pic, scale: s * 1.04, duration: 1400, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
       this.tweens.add({ targets: halo, alpha: 0.3, scale: 10, duration: 1400, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
@@ -1137,22 +1148,23 @@ export class UIScene extends Phaser.Scene {
     const c = this.add.container(0, 0).setDepth(80);
     c.setData('pause', true);
     c.add(this.add.rectangle(0, 0, W, H, 0x0b0a1a, 0.6).setOrigin(0).setInteractive());
-    c.add(panel(this, W / 2 - 170, 40, 340, 470));
-    c.add(txt(this, W / 2, 78, t('pause'), 32, '#fff6d0').setOrigin(0.5));
-    c.add(button(this, W / 2, 130, 260, 44, t('resume'), () => this.closeOverlayAndResume(), 0x2fb6a6, 22));
-    c.add(button(this, W / 2 - 67, 182, 126, 44, t('controls'), () => this.toggleHelp(), 0x6a4fd8, 19));
-    c.add(button(this, W / 2 + 67, 182, 126, 44, `🐾 ${t('bestiary')}`, () => this.showAnimals(), 0x3a9a6a, 17));
+    c.add(panel(this, W / 2 - 170, 30, 340, 498));
+    c.add(txt(this, W / 2, 62, t('pause'), 32, '#fff6d0').setOrigin(0.5));
+    const row = (i: number) => 110 + i * 50;
+    c.add(button(this, W / 2, row(0), 260, 44, t('resume'), () => this.closeOverlayAndResume(), 0x2fb6a6, 22));
+    c.add(button(this, W / 2 - 67, row(1), 126, 44, t('controls'), () => this.toggleHelp(), 0x6a4fd8, 19));
+    c.add(button(this, W / 2 + 67, row(1), 126, 44, `🐾 ${t('bestiary')}`, () => this.showAnimals(), 0x3a9a6a, 17));
     // which key or button casts which spell
-    c.add(button(this, W / 2, 234, 260, 44, `✦ ${t('spellKeys')}`, () => this.showSpellKeys(), 0x8a5ad8, 20));
+    c.add(button(this, W / 2, row(2), 260, 44, `✦ ${t('spellKeys')}`, () => this.showSpellKeys(), 0x8a5ad8, 20));
     // starting over undoes what was healed here: it asks once more
     let sure = false;
-    const again0 = button(this, W / 2, 286, 260, 44, t('restart'), () => {
+    const again0 = button(this, W / 2, row(3), 260, 44, t('restart'), () => {
       if (sure) return this.level.restartLevel();
       sure = true;
       again0.setLabel(t('restartSure'));
     }, 0x6a4fd8, 20);
     c.add(again0);
-    c.add(button(this, W / 2, 338, 260, 44, t('toMap'), () => this.level.goMap(), 0x4a3a7a, 22));
+    c.add(button(this, W / 2, row(4), 260, 44, t('toMap'), () => this.level.goMap(), 0x4a3a7a, 22));
     const again = () => {
       persist();
       this.overlay?.destroy();
@@ -1160,11 +1172,24 @@ export class UIScene extends Phaser.Scene {
       this.openPause();
     };
     // how hard: it can be changed at any time
-    c.add(button(this, W / 2, 390, 260, 44, `${t('difficulty')}: ${t(`diff${difficulty()}`)}`, () => ((save.difficulty = (difficulty() + 1) % 3), again()), [0x2fb6a6, 0x6a4fd8, 0xc0507a][difficulty()], 19));
+    c.add(button(this, W / 2, row(5), 260, 44, `${t('difficulty')}: ${t(`diff${difficulty()}`)}`, () => ((save.difficulty = (difficulty() + 1) % 3), again()), [0x2fb6a6, 0x6a4fd8, 0xc0507a][difficulty()], 19));
     // sound: music and effects, each on its own switch (kept in the save)
-    const flip = (key: 'musicOff' | 'sfxOff') => ((save[key] = !save[key]), again());
-    c.add(button(this, W / 2 - 67, 446, 126, 48, `${t('music')}: ${t(save.musicOff ? 'off' : 'on')}`, () => flip('musicOff'), save.musicOff ? 0x4a3a7a : 0x2fb6a6, 17));
-    c.add(button(this, W / 2 + 67, 446, 126, 48, `${t('effects')}: ${t(save.sfxOff ? 'off' : 'on')}`, () => flip('sfxOff'), save.sfxOff ? 0x4a3a7a : 0x2fb6a6, 17));
+    const flip = (key: 'musicOff' | 'sfxOff' | 'rumbleOff') => ((save[key] = !save[key]), again());
+    c.add(button(this, W / 2 - 67, row(6), 126, 44, `${t('music')}: ${t(save.musicOff ? 'off' : 'on')}`, () => flip('musicOff'), save.musicOff ? 0x4a3a7a : 0x2fb6a6, 17));
+    c.add(button(this, W / 2 + 67, row(6), 126, 44, `${t('effects')}: ${t(save.sfxOff ? 'off' : 'on')}`, () => flip('sfxOff'), save.sfxOff ? 0x4a3a7a : 0x2fb6a6, 17));
+    // vibration; and on a touch screen, when the on-screen buttons are shown (auto: not while a controller is used)
+    const rumble = () => {
+      flip('rumbleOff');
+      if (!save.rumbleOff) rumbleNow(0.6, 120);
+    };
+    const rumbleW = HAS_TOUCH ? 126 : 260;
+    c.add(button(this, HAS_TOUCH ? W / 2 + 67 : W / 2, row(7), rumbleW, 44, `${t('rumble')}: ${t(save.rumbleOff ? 'off' : 'on')}`, rumble, save.rumbleOff ? 0x4a3a7a : 0x2fb6a6, 17));
+    if (HAS_TOUCH) {
+      const modes = ['auto', 'on', 'off'] as const;
+      const mode = save.touchUi ?? 'auto';
+      const next = () => ((save.touchUi = modes[(modes.indexOf(mode) + 1) % 3]), again());
+      c.add(button(this, W / 2 - 67, row(7), 126, 44, `${t('touchUi')}: ${t(mode === 'auto' ? 'auto' : mode)}`, next, mode === 'off' ? 0x4a3a7a : 0x2fb6a6, 17));
+    }
     this.overlay = c;
   }
 

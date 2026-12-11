@@ -1,3 +1,5 @@
+import { save } from './state';
+
 /** Virtual buttons pressed on the touch screen. The Level scene merges them with the keyboard. */
 export const pad = {
   left: false,
@@ -88,4 +90,16 @@ export function slotKey(i: number, device: Device = lastDevice): string {
   if (device === 'keyboard') return i < 9 ? String(i + 1) : i === 9 ? '0' : '';
   if (device === 'gamepad') return ['R▲', 'R▶', 'R▼', 'R◀', 'L3', 'R3'][i] ?? '';
   return '';
+}
+
+/** The screen can be touched (or ?touch is in the address, to try the buttons on a computer). */
+export const HAS_TOUCH = 'ontouchstart' in window || navigator.maxTouchPoints > 0 || location.search.includes('touch');
+
+/**
+ * Whether the on-screen buttons are shown now. In auto they go away as soon as a controller or a keyboard is used
+ * and come back at the first touch of the screen.
+ */
+export function touchControls(): boolean {
+  const mode = save.touchUi ?? 'auto';
+  return HAS_TOUCH && (mode === 'on' || (mode === 'auto' && lastDevice === 'touch'));
 }

@@ -56,6 +56,9 @@ export interface Save {
   best?: number[]; // best points for each level
   musicOff?: boolean;
   sfxOff?: boolean;
+  /** On-screen buttons on a touch screen: auto (when missing) hides them while a controller or keyboard is used. */
+  touchUi?: 'auto' | 'on' | 'off';
+  rumbleOff?: boolean; // vibration of the phone and of the controller
   difficulty?: number; // 0 easy, 1 normal (when missing), 2 hard
   feathers?: number[]; // the Custodi's words found, by level
   /** The player's own order of the spells: it decides which key or button casts each one (see spellOrder). */

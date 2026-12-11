@@ -69,6 +69,10 @@ Nei menu la prima freccia evidenzia un pulsante con un bordo bianco. Il joystick
 
 I comandi touch compaiono sui dispositivi touch; su desktop si possono forzare aggiungendo `?touch` all'indirizzo.
 
+**Pulsanti touch** (`save.touchUi`, riga **Touch** del menu di pausa, solo su schermi touch): *auto* (predefinito) li nasconde appena usi un joystick o la tastiera e li rimette al primo tocco sullo schermo; *sì* li tiene sempre; *no* li nasconde sempre (restano ⏸ e ?, così dal menu di pausa si possono riattivare). Quando i pulsanti si nascondono i tasti virtuali premuti vengono rilasciati; barra delle magie e inquadratura seguono lo stato dei pulsanti.
+
+**Vibrazione** (riga **Vibrazione** del menu di pausa, `save.rumbleOff`): il joystick vibra (Gamepad API, `dual-rumble`) se è l'ultimo dispositivo usato; telefono e tablet vibrano (Capacitor Haptics, `src/haptics.ts`) se si gioca col tocco; con la tastiera niente. Scatta in tremori del terreno, colpi, danno e caduta fuori dalla mappa, rivelazione dei Grandi, nota sbagliata nella lezione del canto, tuono e vento del prologo. Non provata su dispositivi veri: su Android non è noto se la WebView offra la Gamepad API.
+
 **Telefono**: su uno schermo touch con il lato corto sotto i 600 px CSS (`PHONE` in `src/ui.ts`; `?phone` all'indirizzo lo forza per provare sul desktop, di solito con `?touch`) i testi di Grimorio, parole delle piume, Bestiario, mappa e aiuto Comandi sono più grandi; ciò che non entra scorre col dito o con la rotella (▼ lampeggiante se sotto c'è altro) e il tasto Indietro resta fisso. L'aiuto Comandi mostra solo la colonna Touch.
 
 ## Struttura
@@ -79,7 +83,8 @@ src/
   state.ts           salvataggio (lingua, aspetto, progressi, mondo: magie, oggetti, zone) in localStorage
   i18n.ts            testi IT/EN (forma neutra con la schwa), dialoghi
   audio.ts           effetti sonori e musica sintetizzati, tranne il tuono (registrazione `public/sfx/thunder.mp3`, `loadThunder`; sintetico solo come riserva): raffica, pioggia, onde e una melodia fissa per luogo (`tuneOf`, strumento `flute`)
-  input.ts           pulsanti touch virtuali
+  input.ts           pulsanti touch virtuali; `touchControls()` e `HAS_TOUCH` decidono quando mostrarli (impostazione Touch), `lastDevice` l'ultimo dispositivo usato
+  haptics.ts         vibrazione: `rumbleNow(forza, ms)`, joystick o telefono secondo `lastDevice` (plugin `@capacitor/haptics`)
   gamepad.ts         joystick: traduce i tasti del controller nei tasti della tastiera
   ui.ts              pulsanti, pannelli, testo; `RES` e `fitCamera` (risoluzione adattiva)
   gfx/pixel.ts       buffer di pixel, contorni, palette
@@ -100,6 +105,8 @@ src/
   gfx/animals.ts     animali (anche salamandra, aquila, marmotta, stambecco), braciere e pietra focaia
   scenes/            Boot, Splash (schermate d'apertura: chi ha fatto il gioco), Title, CharacterCreate, Story (prologo in casa e finale), Map (mondo con collegamenti + Grimorio + Bestiario), bestiary (il Bestiario: Animali, Grandi, Luoghi), Level, UI, Dawn (finale)
 ```
+
+Build 1.1 (non ancora numerata, 2026-12-11): impostazione **Touch** (`save.touchUi`: auto, sì, no; `touchControls()` e `HAS_TOUCH` in `src/input.ts`; i pulsanti si creano sempre su schermi touch in `makeTouch` di `src/scenes/UI.ts` e si mostrano secondo `touchControls()`; barra delle magie e scostamento della camera di `Level.ts` seguono la stessa funzione) e **vibrazione** (`src/haptics.ts`, nuova dipendenza `@capacitor/haptics` 8, `npx cap sync` eseguito; `save.rumbleOff`; ganci: ogni nuovo picco di `shake` della camera in `updateCamera` di `Level.ts`, danno e caduta, rivelazione dei Grandi in `UI.ts`, nota sbagliata nella lezione del canto, tuono, vento e orologio in `Story.ts`). Menu di pausa ridisegnato (pannello 30..528, righe ogni 50 px) con l'ultima riga Touch + Vibrazione (solo Vibrazione, a tutta larghezza, senza schermo touch); testi `touchUi`, `auto`, `rumble` in IT ed EN. Il supporto al joystick (`src/gamepad.ts`) non è cambiato. Provato: `tsc` e build; nel browser (desktop con `?touch`) auto nasconde i pulsanti con la tastiera e li mostra al tocco, sì li tiene, no li nasconde, il menu di pausa ci sta, `hurt()` chiama la vibrazione (`navigator.vibrate`) senza errori; **non provati**: iPhone e Android veri, vibrazione vera del joystick, se la WebView Android espone la Gamepad API.
 
 Build 1.1 (23, 2026-12-11): tuono vero: registrazione fornita dall'utente `public/sfx/thunder.mp3` (3 s), scaricata e decodificata da `loadThunder` in `src/audio.ts` alla creazione del banco audio; `thunder(near)` la suona con volume, velocità e filtro passa-basso che dipendono dalla distanza (lontano = più piano, più grave, più sordo); il tuono sintetico resta solo come riserva finché il file non è pronto. Pioggia, vento e onde sono ancora sintetici: **da fare**, suoni reali anche per questi (l'utente indica elevenlabs.io come fonte). Icona Android adattiva (`android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml` e `ic_launcher_round.xml`, primo piano `mipmap-*/ic_launcher_foreground.png` = icona del gioco all'80% su tela 108 dp, sfondo #291969 in `values/ic_launcher_background.xml`; prima era piccola dentro una forma bianca). Tolto il font Pixelify Sans: `TITLE_FONT` in `src/ui.ts` è uguale a `FONT` (VT323), import e precaricamento rimossi da `src/main.ts`. Provato: `tsc` e build, il file audio è nel pacchetto; **non provati**: browser, ascolto del tuono, l'icona sul telefono, l'aspetto del titolo col vecchio font.
 

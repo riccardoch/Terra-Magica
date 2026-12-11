@@ -4,6 +4,7 @@ import { save, persist } from '../state';
 import { button, txt, panel, fadeTo, W, H } from '../ui';
 import { sfx, music } from '../audio';
 import { GLASS, TV } from '../gfx/home';
+import { rumbleNow } from '../haptics';
 
 type Kind = 'intro' | 'ending';
 
@@ -189,7 +190,10 @@ export class StoryScene extends Phaser.Scene {
       o.setFillStyle(o.fillColor, a);
       this.tweens.add({ targets: o, fillAlpha: 0, duration: 90, yoyo: true, repeat: 1, hold: 30, onComplete: () => o.setFillStyle(o.fillColor, 0) });
     }
-    if (power > 0.7) this.cameras.main.shake(260, 0.004 * power);
+    if (power > 0.7) {
+      this.cameras.main.shake(260, 0.004 * power);
+      rumbleNow(power * 0.8, 260);
+    }
     this.time.delayedCall(250 + (1 - power) * 900, () => !this.ended && sfx.thunder(power));
   }
 
@@ -199,6 +203,7 @@ export class StoryScene extends Phaser.Scene {
     sfx.gust();
     sfx.rain(0.07);
     this.cameras.main.shake(420, 0.006);
+    rumbleNow(0.6, 420);
     this.glass.destroy();
     this.drops.destroy();
     this.panes.forEach((p, i) => this.tweens.add({ targets: p, scaleX: 0.5, duration: 160 + i * 60, ease: 'Back.out' }));
@@ -294,6 +299,7 @@ export class StoryScene extends Phaser.Scene {
     if (i === 0) {
       this.tweens.add({ targets: this.clock, scale: 1.4, duration: 120, yoyo: true, repeat: 5 });
       this.cameras.main.shake(300, 0.003);
+      rumbleNow(0.3, 120);
       sfx.pickup();
     }
     if (i === 2) {
