@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Enchanted Earth</string>
+    <string name="title_activity_main">Enchanted Earth</string>
+    <string name="package_name">com.savetheplanetwithmagic.game</string>
+    <string name="custom_url_scheme">com.savetheplanetwithmagic.game</string>
+</resources>
