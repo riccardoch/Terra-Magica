@@ -46,12 +46,6 @@ function makeFx(scene: Phaser.Scene): void {
   bolt.set(1, 3, 0xb38cff);
   addImage(scene, 'bolt', bolt);
 
-  // ally spark
-  const ab = new Pix(6, 6);
-  ab.ellipse(3, 3, 2.5, 2.5, 0xffd45e);
-  ab.ellipse(3, 3, 1.2, 1.2, 0xffffff);
-  addImage(scene, 'allyBolt', ab);
-
   // voice wave
   const ring = new Pix(14, 14);
   ring.ellipse(7, 7, 6.5, 6.5, 0xffb3e1);

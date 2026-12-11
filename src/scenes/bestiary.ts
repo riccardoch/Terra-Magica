@@ -44,7 +44,7 @@ function entries(): Entry[] {
 export function showBestiary(scene: Phaser.Scene, onClose: () => void): Phaser.GameObjects.Container {
   const w = world();
   const all = entries();
-  const known = (e: Entry) => (e.companion && ((w.forms ?? []).includes(e.key) || w.asks?.[e.key] !== undefined)) || (!!e.spell && w.spells.includes(e.spell as never));
+  const known = (e: Entry) => (e.companion && ((w.forms ?? []).includes(e.key) || w.asks?.[e.key] !== undefined || !!w.cubs?.includes(e.key))) || (!!e.spell && w.spells.includes(e.spell as never));
   const c = scene.add.container(0, 0).setDepth(90);
   const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1) + '.';
   const COLS = 6;
@@ -205,7 +205,7 @@ export function showBestiary(scene: Phaser.Scene, onClose: () => void): Phaser.G
     } else {
       c.add(txt(scene, cx + 150, 84, speakerName(`form_${e.key}`), 30, '#fff2a8'));
       c.add(txt(scene, cx + 150, 122, t('bestLives', { p: t(e.place) }), 16, '#c9b8ff', { wordWrap: { width: 310 } }));
-      const state = e.companion ? (w.asks?.[e.key] !== undefined ? t('bestWaiting', { n: String(w.asks[e.key]) }) : t('bestJoined')) : '';
+      const state = e.companion ? (w.asks?.[e.key] !== undefined ? t('bestWaiting', { n: String(w.asks[e.key]) }) : w.cubs?.includes(e.key) ? t('bestCub') : t('bestJoined')) : '';
       if (state) c.add(txt(scene, cx + 150, 164, state, 16, '#9fffb0', { wordWrap: { width: 310 } }));
       let y = 214;
       const head = (s: string) => {

@@ -126,6 +126,11 @@ const BIG: EnemyKind[] = ['melmone', 'fumone'];
 const TEX: Partial<Record<EnemyKind, string>> = { melmone: 'melmoso', fumone: 'fumarola', goccia: 'glob' };
 /** The great ones: they wait for you in an arena and keep the exit closed. */
 const BOSSES: EnemyKind[] = ['boss', 'granruspa', 'occhio', 'nuberottami', 'chiazza', 'idrovora', 'arsura', 'trivella', 'isola', 'pallore', 'silenzio', 'frana', 'groviglio'];
+/** The big ones among the small and the great ones take more healing, the more so the harder the game (easy, normal, hard). */
+const STURDY: EnemyKind[] = [...BIG, 'ruspa'];
+const TOUGH = [1.25, 1.5, 2];
+/** How much sooner a great one is ready for its next blow (easy, normal, hard). */
+const BOSS_PACE = [1.1, 1.25, 1.4];
 const HP: Record<EnemyKind, number> = {
   melmoso: 2,
   fumarola: 2,
@@ -204,7 +209,7 @@ class Enemy extends Phaser.Physics.Arcade.Sprite {
   constructor(scene: Phaser.Scene, x: number, y: number, kind: EnemyKind) {
     super(scene, x, y, TEX[kind] ?? kind);
     this.kind = kind;
-    this.hp = this.maxHp = HP[kind];
+    this.hp = this.maxHp = Math.round(HP[kind] * (BOSSES.includes(kind) || STURDY.includes(kind) ? TOUGH[difficulty()] : 1));
     this.homeX = x;
     this.homeY = y;
   }
@@ -227,7 +232,6 @@ interface Ally {
   s: Phaser.GameObjects.Sprite;
   glow: Phaser.GameObjects.Image;
   key: string;
-  cd: number;
   /** One with you (you joined it): hidden inside your light until you part. */
   merged?: boolean;
   /** An animal from another place that came along: it does not count among the people you gathered here. */
@@ -284,6 +288,17 @@ interface Stuck {
   told?: boolean;
   /** What holds it, drawn over it (a ghost net, smog) or under it (a stump, a floe). */
   cover?: Phaser.GameObjects.Image;
+}
+/** An animal freed but still hungry: it stays where it was, and comes with you once it has had its food. */
+interface Waiting {
+  s: Phaser.GameObjects.Sprite;
+  key: AnimalKey;
+  i: number;
+  /** What it asks for, bobbing over its head. */
+  want: Phaser.GameObjects.Image;
+  /** Its cub, held by a monster: healing the monster brings it back (see askHelp). */
+  cub?: Phaser.GameObjects.Sprite;
+  holder?: Enemy;
 }
 /** A Liana hanging from a branch or a ledge: you climb it. */
 interface Vine {
@@ -436,6 +451,7 @@ export class LevelScene extends Phaser.Scene {
   potionT = 0;
   potionMax = 1;
   private stuck: Stuck[] = [];
+  private waiting: Waiting[] = [];
   /** The sea (or, in space, the void): its stretches of columns in pixels, and the surface line. */
   private sea?: { spans: [number, number][]; y: number; body?: Phaser.GameObjects.Graphics; surf?: Phaser.GameObjects.Graphics };
   swimming = false;
@@ -536,7 +552,6 @@ export class LevelScene extends Phaser.Scene {
   private enemies!: Phaser.Physics.Arcade.Group;
   private bolts!: Phaser.Physics.Arcade.Group;
   private enemyShots!: Phaser.Physics.Arcade.Group;
-  private allyShots!: Phaser.Physics.Arcade.Group;
   private pickups!: Phaser.Physics.Arcade.Group;
   private gateGroup!: Phaser.Physics.Arcade.StaticGroup;
   private npcs: Npc[] = [];
@@ -607,7 +622,9 @@ export class LevelScene extends Phaser.Scene {
   private airborne = false;
   private talkBubble!: Phaser.GameObjects.Image;
   private keys!: Record<string, Phaser.Input.Keyboard.Key>;
-  private prev = { jump: false, fire: false, talk: false, carpet: false, cycle: false, morph: false };
+  private prev = { jump: false, fire: false, fire2: false, fire3: false, talk: false, carpet: false, cycle: false, morph: false };
+  /** Controller: Y or B is casting the spell on it; the chosen spell (X's) comes back when it is let go. */
+  private altCast?: { slot: 1 | 2; back: SpellId; done?: boolean };
   private trail: { x: number; y: number; flip: boolean }[] = [];
   private facing = 1;
   private invuln = 0;
@@ -722,6 +739,7 @@ export class LevelScene extends Phaser.Scene {
     this.facing = 1;
     this.clouds = [];
     this.stuck = [];
+    this.waiting = [];
     this.sea = undefined;
     this.swimming = this.underwater = this.chilled = false;
     this.climbing = undefined;
@@ -819,6 +837,7 @@ export class LevelScene extends Phaser.Scene {
     this.makeWeather();
     this.makeGroups();
     this.parseEntities(rows);
+    this.hideHeart();
     if (this.def.sea) this.makeSea(this.def.sea);
     if (this.def.space) this.makeVoid(this.def.space);
     this.makeWater();
@@ -836,7 +855,7 @@ export class LevelScene extends Phaser.Scene {
     this.makeColliders();
 
     this.keys = this.input.keyboard!.addKeys(
-      'LEFT,RIGHT,UP,DOWN,A,D,W,S,SPACE,SHIFT,X,J,Z,K,E,C,Q,F,ONE,TWO,THREE,FOUR,FIVE,SIX,SEVEN,EIGHT,NINE,ZERO',
+      'LEFT,RIGHT,UP,DOWN,A,D,W,S,SPACE,SHIFT,X,J,V,B,Z,K,E,C,Q,F,ONE,TWO,THREE,FOUR,FIVE,SIX,SEVEN,EIGHT,NINE,ZERO',
     ) as Record<string, Phaser.Input.Keyboard.Key>;
     releaseAll();
 
@@ -1318,7 +1337,6 @@ export class LevelScene extends Phaser.Scene {
     this.enemies = this.physics.add.group();
     this.bolts = this.physics.add.group({ allowGravity: false });
     this.enemyShots = this.physics.add.group();
-    this.allyShots = this.physics.add.group({ allowGravity: false });
     this.pickups = this.physics.add.group({ allowGravity: false, immovable: true });
     this.gateGroup = this.physics.add.staticGroup();
     this.treeTops = this.physics.add.staticGroup();
@@ -1927,10 +1945,13 @@ export class LevelScene extends Phaser.Scene {
   private addStuck(def: AnimalDef, x: number, gy: number, i: number): void {
     const { key, by } = def;
     if (this.has(`a${i}`)) {
-      this.restored.push(key);
-      if (world().asks?.[key] !== undefined) this.time.delayedCall(0, () => this.spawnFood(x, key));
-      else this.learnForm(key, false);
       this.healed += 2;
+      const w = world();
+      // fed already (or, in an older save, joined before animals asked for food): it walks with you
+      if (this.has(`af${i}`) || (w.forms?.includes(key) && w.asks?.[key] === undefined)) return void this.restored.push(key);
+      this.addWaiting(key, x, gy - 16, i);
+      if (w.asks?.[key] !== undefined) this.time.delayedCall(0, () => this.spawnFood(x, key));
+      else this.time.delayedCall(0, () => this.askHelp(key, x, i, false));
       return;
     }
     const tint: Record<FreeBy, number> = { rain: 0xb09ad0, current: 0x8a94a8, sprout: 0x8a8a98, pump: 0x9a7a5a, breeze: 0x7a7a80, root: 0xb89a7a, frost: 0xc8d0e0, mangrove: 0x8a98a8, lantern: 0xf4f4fa, brace: 0xb8c8e0 };
@@ -1953,17 +1974,21 @@ export class LevelScene extends Phaser.Scene {
     else if (by !== 'frost') this.tweens.add({ targets: s, angle: 6, duration: 500, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
     // it must be plain that someone here needs help: the glow breathes and a call bobs over its head
     this.tweens.add({ targets: glow, alpha: 0.95, scaleX: 1.15, scaleY: 0.52, duration: 800, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
-    if (!this.textures.exists('helpmark')) {
-      const g = this.make.graphics({ x: 0, y: 0 }, false);
-      g.fillStyle(0x2a1a3a).fillRect(1, 0, 9, 12).fillRect(0, 1, 11, 10).fillRect(4, 12, 3, 2);
-      g.fillStyle(0xfff6d0).fillRect(1, 1, 9, 10).fillRect(5, 11, 1, 2);
-      g.fillStyle(0xe0503a).fillRect(4, 2, 3, 5).fillRect(4, 8, 3, 2);
-      g.generateTexture('helpmark', 11, 14);
-      g.destroy();
-    }
+    this.makeHelpMark();
     const mark = this.glowy(this.add.image(x, s.y - 24, 'helpmark').setDepth(6));
     this.tweens.add({ targets: mark, y: mark.y - 4, duration: 420, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
     this.stuck.push({ s, key, by, i, glow, mark, cover });
+  }
+
+  /** The call for help over an animal in trouble: a light speech bubble with a red exclamation mark. */
+  private makeHelpMark(): void {
+    if (this.textures.exists('helpmark')) return;
+    const g = this.make.graphics({ x: 0, y: 0 }, false);
+    g.fillStyle(0x2a1a3a).fillRect(1, 0, 9, 12).fillRect(0, 1, 11, 10).fillRect(4, 12, 3, 2);
+    g.fillStyle(0xfff6d0).fillRect(1, 1, 9, 10).fillRect(5, 11, 1, 2);
+    g.fillStyle(0xe0503a).fillRect(4, 2, 3, 5).fillRect(4, 8, 3, 2);
+    g.generateTexture('helpmark', 11, 14);
+    g.destroy();
   }
 
   /** The first time you come near an animal in trouble, a line says what holds it and what helps. */
@@ -1998,9 +2023,10 @@ export class LevelScene extends Phaser.Scene {
       const away = a.by === 'current' || a.by === 'breeze';
       this.tweens.add({ targets: c, x: c.x + (away ? -50 : 0), y: c.y - (away ? 20 : 0), alpha: 0, duration: away ? 900 : 1600, onComplete: () => c.destroy() });
     }
-    this.addAlly(a.key, x, y);
+    // off its stump or its floe, it stands on the ground
+    this.addWaiting(a.key, x, y + (a.by === 'sprout' ? 8 : a.by === 'frost' ? 6 : 0), a.i);
     sfx.ally();
-    this.askFood(a.key as AnimalKey, x, true);
+    this.askHelp(a.key as AnimalKey, x, a.i, true);
     this.score += 2;
     this.award(PTS.person, x, y);
     this.ui.toast(t(`freed_${a.key}`), '#9fffb0');
@@ -2017,21 +2043,117 @@ export class LevelScene extends Phaser.Scene {
     if (tell && first) this.time.delayedCall(2600, () => this.ui.toast(t('formNew', { a: speakerName(`form_${key}`), how: t(`way_${way}`) }), '#9fffb0'));
   }
 
-  /** A freed animal is hungry: it asks for berries of light, and only then teaches its shape. One teacher for each way of moving. */
+  /** A freed animal stands where it was, in its colours again, with what it wants to eat over its head. */
+  private addWaiting(key: AnimalKey, x: number, y: number, i: number): void {
+    const s = this.world(this.add.sprite(x, y, key).play(`${key}-idle`).setDepth(4));
+    const want = this.glowy(this.add.image(x, y - 22, 'food', FOODS.indexOf(foodOf(key))).setDepth(6));
+    this.tweens.add({ targets: want, y: want.y - 3, duration: 600, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+    this.waiting.push({ s, key, i, want });
+  }
+
+  /**
+   * What a freed animal asks before it comes with you: every other one (by its place in the map) has lost its cub
+   * to a monster nearby and asks you to bring it back; the others, or where no monster is near, ask for food.
+   */
+  private askHelp(key: AnimalKey, x: number, i: number, tell: boolean): void {
+    const w = world();
+    const lost = !!w.cubs?.includes(key);
+    if (w.asks?.[key] === undefined && (lost || i % 2 === 1)) {
+      const holder = this.cubHolder(x);
+      if (holder) {
+        if (!lost) {
+          (w.cubs ??= []).push(key);
+          persist();
+        }
+        this.holdCub(key, holder);
+        if (!tell) return;
+        const who = `form_${key}`;
+        this.time.delayedCall(1400, () => this.say([[who, t('cubAsk1')], [who, t('cubAsk2')]], () => this.ui.toast(`🐾 ${t('cubFind')}`, '#ffe08a')));
+        return;
+      }
+      // no monster left near it: it asks for food instead
+      if (lost) {
+        w.cubs = w.cubs!.filter((k) => k !== key);
+        persist();
+      }
+    }
+    this.askFood(key, x, tell);
+  }
+
+  /** The monster nearest to a spot that can hold a cub: one that walks or floats, not a great one. */
+  private cubHolder(x: number): Enemy | undefined {
+    const no: EnemyKind[] = ['cannon', 'goccia', 'rovi', 'pompa', 'ombra'];
+    let best: Enemy | undefined;
+    for (const o of this.enemies.getChildren()) {
+      const e = o as Enemy;
+      if (!e.active || e.boss || no.includes(e.kind) || e.getData('cub') || Math.abs(e.x - x) > 900) continue;
+      if (!best || Math.abs(e.x - x) < Math.abs(best.x - x)) best = e;
+    }
+    return best;
+  }
+
+  /** The cub is caught in the monster, small and grey, a call for help over it; the monster holds on harder. */
+  private holdCub(key: AnimalKey, e: Enemy): void {
+    const a = [...this.waiting].reverse().find((o) => o.key === key && !o.cub);
+    if (!a) return;
+    e.setData('cub', key);
+    e.maxHp = e.hp = Math.max(4, e.maxHp * 2);
+    a.cub = this.world(this.add.sprite(e.x, e.y, key).play(`${key}-idle`).setScale(0.6).setTint(0x9a94a8).setDepth(6));
+    a.holder = e;
+    this.makeHelpMark();
+    a.want.setTexture('helpmark');
+  }
+
+  /** The cubs follow the monsters that hold them; once a monster turns back into what it was, its cub runs home. */
+  private updateCubs(): void {
+    for (const a of this.waiting) {
+      const e = a.holder;
+      const c = a.cub;
+      if (!e || !c) continue;
+      if (e.active) {
+        c.setPosition(e.x - e.dir * 10, e.y + e.displayHeight / 2 - c.displayHeight / 2);
+        continue;
+      }
+      a.holder = undefined;
+      c.clearTint();
+      this.sparks.explode(16, c.x, c.y);
+      this.ui.toast(`🐾 ${t('cubSaved')}`, '#9fffb0');
+      c.setFlipX(a.s.x < c.x);
+      this.tweens.add({
+        targets: c,
+        x: a.s.x - 8,
+        y: a.s.y + 4,
+        duration: Math.min(2500, 200 + Math.abs(a.s.x - c.x) * 3),
+        onComplete: () => {
+          c.destroy();
+          const w = world();
+          w.cubs = (w.cubs ?? []).filter((k) => k !== a.key);
+          persist();
+          this.helped(a.key, 'cubTeach1');
+        },
+      });
+    }
+  }
+
+  /**
+   * A freed animal is hungry: it comes with you only once you have brought it its food. The first of each way of
+   * moving also teaches you its shape.
+   */
   private askFood(key: AnimalKey, x: number, tell: boolean): void {
     const w = world();
+    if (w.asks?.[key] !== undefined) return;
     const way = WAY_OF[key];
-    if (!way || w.forms?.includes(key)) return;
-    const taken = [...forms(), ...(Object.keys(w.asks ?? {}) as AnimalKey[])].some((k) => WAY_OF[k] === way);
-    if (taken) return this.learnForm(key, false);
+    const teach = !!way && !forms().some((k) => WAY_OF[k] === way) && !Object.keys(w.asks ?? {}).some((k) => WAY_OF[k as AnimalKey] === way);
     (w.asks ??= {})[key] = 0;
     persist();
     this.spawnFood(x, key);
     if (!tell) return;
     const who = `form_${key}`;
-    this.time.delayedCall(1400, () =>
-      this.say([[who, t('formAsk1')], [who, t('formAsk2', { n: String(FOOD_N), food: t(`food_${foodOf(key)}`).toLowerCase() })], ['lumi', t('formAsk3')]], () => this.ui.toast(`${t(`food_${foodOf(key)}`)} 0/${FOOD_N}`, '#d8ff6a')),
-    );
+    const food = t(`food_${foodOf(key)}`).toLowerCase();
+    const ask: Line[] = teach
+      ? [[who, t('formAsk1')], [who, t('formAsk2', { n: String(FOOD_N), food })], ['lumi', t('formAsk3')]]
+      : [[who, t('formAsk1')], [who, t('formAskFollow', { n: String(FOOD_N), food })]];
+    this.time.delayedCall(1400, () => this.say(ask, () => this.ui.toast(`${t(`food_${foodOf(key)}`)} 0/${FOOD_N}`, '#d8ff6a')));
   }
 
   /** Berries of light on the ground around a spot, each a good walk from the next. */
@@ -2083,17 +2205,35 @@ export class LevelScene extends Phaser.Scene {
       return;
     }
     delete w.asks[key];
+    for (const f of this.pickups.getChildren().slice() as Phaser.Physics.Arcade.Image[])
+      if (f.getData('kind') === 'food' && (f.getData('for') === key || !Object.keys(w.asks).length)) {
+        (f.getData('glow') as Phaser.GameObjects.Image)?.destroy();
+        f.destroy();
+      }
+    this.helped(key, 'formTeach1');
+  }
+
+  /** An animal had what it asked for (its food, its cub): the ones of its kind waiting here come with you; the first of each way of moving teaches it. */
+  private helped(key: AnimalKey, thanks: string): void {
+    const way = WAY_OF[key];
+    const teach = !!way && !forms().some((k) => WAY_OF[k] === way);
     this.learnForm(key, false);
-    {
-      for (const f of this.pickups.getChildren().slice() as Phaser.Physics.Arcade.Image[])
-        if (f.getData('kind') === 'food' && (f.getData('for') === key || !Object.keys(w.asks).length)) {
-          (f.getData('glow') as Phaser.GameObjects.Image)?.destroy();
-          f.destroy();
-        }
+    for (const a of this.waiting.filter((o) => o.key === key && !o.holder)) {
+      this.waiting.splice(this.waiting.indexOf(a), 1);
+      this.mark(`af${a.i}`);
+      this.tweens.killTweensOf(a.want);
+      a.want.destroy();
+      this.addAlly(key, a.s.x, a.s.y);
+      a.s.destroy();
+    }
+    if (!teach) {
+      sfx.ally();
+      this.ui.toast(t('animalJoins', { a: speakerName(`form_${key}`) }), '#9fffb0');
+      return;
     }
     const who = `form_${key}`;
     const how = t(`way_${WAY_OF[key]}`);
-    this.say([[who, t('formTeach1')], [who, t('formTeach2', { how })], [who, t(`use_${WAY_OF[key]}`)], [who, t('formTeach3')], ['lumi', t('formTeach4')]], () => {
+    this.say([[who, t(thanks)], [who, t('formTeach2', { how })], [who, t(`use_${WAY_OF[key]}`)], [who, t('formTeach3')], ['lumi', t('formTeach4')]], () => {
       this.sparks.explode(30, this.player.x, this.player.y);
       this.shock(this.player.x, this.player.y, 0x9fffb0, 1.4);
       sfx.gate();
@@ -2506,11 +2646,6 @@ export class LevelScene extends Phaser.Scene {
       o.destroy();
     });
     this.physics.add.overlap(this.bolts, this.enemies, (b, e) => this.boltHit(b as Phaser.Physics.Arcade.Image, e as Enemy));
-    this.physics.add.overlap(this.allyShots, this.enemies, (b, e) => {
-      (b as Phaser.GameObjects.Image).destroy();
-      // against a great one your friends help, but the work is yours
-      this.damage(e as Enemy, GREATS[(e as Enemy).kind] ? 0.34 : 1, true);
-    });
     this.physics.add.overlap(this.bolts, this.gateGroup, (b) => {
       this.killBolt(b as Phaser.Physics.Arcade.Image, true);
       this.toastOnce('magicNotEnough', t('magicNotEnough'), 2500, '#ffb3c1');
@@ -2540,6 +2675,9 @@ export class LevelScene extends Phaser.Scene {
       jump: k.UP.isDown || k.W.isDown || k.SPACE.isDown || pad.jump,
       down: k.DOWN.isDown || k.S.isDown || pad.down,
       fire: k.X.isDown || k.J.isDown || pad.fire,
+      // the controller's Y and B: the second and third magic buttons
+      fire2: k.V.isDown,
+      fire3: k.B.isDown,
       talk: k.Z.isDown || k.K.isDown || k.E.isDown || pad.talk,
       carpet: k.C.isDown || pad.carpet,
       cycle: k.Q.isDown || pad.cycle,
@@ -2556,12 +2694,14 @@ export class LevelScene extends Phaser.Scene {
       jump: held.jump && !this.prev.jump,
       fire: held.fire && !this.prev.fire,
       released: !held.fire && this.prev.fire,
+      fire2: held.fire2 && !this.prev.fire2,
+      fire3: held.fire3 && !this.prev.fire3,
       talk: held.talk && !this.prev.talk,
       carpet: held.carpet && !this.prev.carpet,
       cycle: held.cycle && !this.prev.cycle,
       morph: held.morph && !this.prev.morph,
     };
-    this.prev = { jump: held.jump, fire: held.fire, talk: held.talk, carpet: held.carpet, cycle: held.cycle, morph: held.morph };
+    this.prev = { jump: held.jump, fire: held.fire, fire2: held.fire2, fire3: held.fire3, talk: held.talk, carpet: held.carpet, cycle: held.cycle, morph: held.morph };
     if (!this.busy && !this.wheel && (this.formWheel || pressed.morph)) {
       this.updateFormWheel(Math.min(delta, 50) / 1000, held.morph); // real time, not slowed
       // while the wheel of shapes is open the hero stands still
@@ -2572,9 +2712,9 @@ export class LevelScene extends Phaser.Scene {
     }
     if (this.form) {
       // an animal casts no spells: to use magic, be yourself again
-      if (pressed.fire || pressed.carpet || pressed.cycle) this.toastOnce('formNoMagic', t('formNoMagic'), 2500, '#9fffb0');
-      held.fire = held.carpet = held.cycle = false;
-      pressed.fire = pressed.released = pressed.carpet = pressed.cycle = false;
+      if (pressed.fire || pressed.fire2 || pressed.fire3 || pressed.carpet || pressed.cycle) this.toastOnce('formNoMagic', t('formNoMagic'), 2500, '#9fffb0');
+      held.fire = held.fire2 = held.fire3 = held.carpet = held.cycle = false;
+      pressed.fire = pressed.fire2 = pressed.fire3 = pressed.released = pressed.carpet = pressed.cycle = false;
     }
     // number keys pick a spell from the bar
     ['ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN', 'EIGHT', 'NINE', 'ZERO'].forEach((name, i) => {
@@ -2592,6 +2732,12 @@ export class LevelScene extends Phaser.Scene {
         for (const key of Object.keys(held) as (keyof typeof held)[]) held[key] = false;
         for (const key of Object.keys(pressed) as (keyof typeof pressed)[]) pressed[key] = false;
       }
+    }
+    this.padCast(held, pressed);
+    // controller: where the speech bubble shows, A talks instead of jumping
+    if (lastDevice === 'gamepad' && pressed.jump && this.talkBubble.visible && !this.busy) {
+      pressed.jump = false;
+      pressed.talk = true;
     }
 
     this.updateColor(dt);
@@ -2823,6 +2969,7 @@ export class LevelScene extends Phaser.Scene {
     this.updateStorm(dt);
     this.updateScene(dt);
     this.updateStuck();
+    this.updateCubs();
     this.motes.frequency = 420 - this.color * 360;
     // the music: the shadow rises as monsters come near (a boss fills it), the magic grows with the colour
     let near = 0;
@@ -3134,6 +3281,75 @@ export class LevelScene extends Phaser.Scene {
     this.chargeReady = false;
   }
 
+  /** Controller: the spell on Y (1) or B (2). Put there with the wheel; otherwise the next ones in order after X's. */
+  padSpell(slot: 1 | 2): SpellId | undefined {
+    const list = this.usableSpells();
+    const mine = (i: 1 | 2): SpellId | undefined => {
+      const id = save.padSpells?.[i - 1];
+      return id && list.includes(id) && id !== this.selected ? id : undefined;
+    };
+    const y = mine(1) ?? list.find((id) => id !== this.selected && id !== mine(2));
+    if (slot === 1) return y;
+    const b = mine(2);
+    return b && b !== y ? b : list.find((id) => id !== this.selected && id !== y);
+  }
+
+  /** The controller button a spell is on, if any. */
+  padButtonOf(id: SpellId): string {
+    if (id === this.selected) return 'X';
+    return id === this.padSpell(1) ? 'Y' : id === this.padSpell(2) ? 'B' : '';
+  }
+
+  /** Controller: puts the spell aimed on the wheel on Y or B; where it was on another button, the two change places. */
+  private assignPad(slot: 1 | 2): void {
+    const id = this.wheel && this.usableSpells()[this.wheel.sel];
+    if (!id) return;
+    const now = [this.padSpell(1) ?? null, this.padSpell(2) ?? null];
+    const next = [...now];
+    const other = slot === 1 ? 1 : 0;
+    if (now[other] === id) next[other] = now[slot - 1];
+    if (this.selected === id && now[slot - 1]) this.selected = now[slot - 1]!;
+    next[slot - 1] = id;
+    save.padSpells = next;
+    persist();
+    this.sparks.explode(10, this.player.x, this.player.y - 6);
+    sfx.pickup();
+    this.closeWheel();
+  }
+
+  /**
+   * Controller: Y and B cast the spells on them the way X casts the chosen one (held, released, charged): while
+   * one is down its spell stands in for the chosen one, which comes back the frame after it is let go.
+   */
+  private padCast(
+    held: { fire: boolean; fire2: boolean; fire3: boolean },
+    pressed: { fire: boolean; released: boolean; fire2: boolean; fire3: boolean },
+  ): void {
+    if (this.altCast?.done) {
+      if (this.usableSpells().includes(this.altCast.back)) this.selected = this.altCast.back;
+      this.altCast = undefined;
+      this.charge = 0;
+      this.chargeReady = false;
+    }
+    if (this.wheel || this.busy) return;
+    if (!this.altCast && !held.fire && (pressed.fire2 || pressed.fire3)) {
+      const slot = pressed.fire2 ? 1 : 2;
+      const id = this.padSpell(slot);
+      if (!id) return;
+      this.altCast = { slot, back: this.selected };
+      this.selected = id;
+      this.charge = 0;
+      this.chargeReady = false;
+    }
+    const a = this.altCast;
+    if (!a) return;
+    const down = a.slot === 1 ? held.fire2 : held.fire3;
+    pressed.fire = a.slot === 1 ? pressed.fire2 : pressed.fire3;
+    pressed.released = !down;
+    held.fire = down;
+    if (!down) a.done = true;
+  }
+
   /** Keyboard: each number key casts its spell right away (and makes it the chosen one for X). */
   private selectSlot(i: number): void {
     const list = this.usableSpells();
@@ -3147,7 +3363,7 @@ export class LevelScene extends Phaser.Scene {
   private updateWheel(
     dt: number,
     cycleHeld: boolean,
-    pressed: { fire: boolean; cycle: boolean; jump: boolean },
+    pressed: { fire: boolean; fire2: boolean; fire3: boolean; cycle: boolean; jump: boolean },
   ): void {
     const list = this.usableSpells();
     if (!this.wheel) {
@@ -3164,6 +3380,9 @@ export class LevelScene extends Phaser.Scene {
     if (Math.hypot(stick.x, stick.y) > 0.5) this.aimWheel(Math.atan2(stick.y, stick.x));
     else if (jd('RIGHT', 'DOWN', 'D', 'S')) this.stepWheel(1);
     else if (jd('LEFT', 'UP', 'A', 'W')) this.stepWheel(-1);
+    // controller: X, Y or B puts the aimed spell on that button, held wheel or not
+    if (pressed.fire2 || pressed.fire3) return this.assignPad(pressed.fire2 ? 1 : 2);
+    if (pressed.fire && !w.sticky) return this.closeWheel(true);
     if (cycleHeld && !w.sticky) {
       w.held += dt;
       return;
@@ -5053,12 +5272,6 @@ export class LevelScene extends Phaser.Scene {
       if (!b.getData('voice')) this.trailFx.emitParticleAt(b.x - Math.sign(b.body!.velocity.x) * 4, b.y, 1);
       if (life <= 0) this.killBolt(b);
     }
-    for (const o of this.allyShots.getChildren().slice()) {
-      const b = o as Phaser.Physics.Arcade.Image;
-      const life = (b.getData('life') as number) - dt;
-      b.setData('life', life);
-      if (life <= 0) b.destroy();
-    }
   }
 
   private killBolt(b: Phaser.Physics.Arcade.Image, blocked = false): void {
@@ -5118,7 +5331,7 @@ export class LevelScene extends Phaser.Scene {
     sfx.hit();
     if (e.kind === 'nuberottami') {
       // the junk cloud doesn't break: every hit pushes it down, toward the air that burns it into light
-      e.homeY += n * 9;
+      e.homeY += (n * 9) / TOUGH[difficulty()];
       return;
     }
     e.hp -= n * SPELL_HIT[difficulty()];
@@ -5181,6 +5394,10 @@ export class LevelScene extends Phaser.Scene {
       if (!w.flags.includes(`greatok:${e.kind}`)) {
         w.flags.push(`great:${e.kind}`, `greatok:${e.kind}`);
         persist();
+        // a place saved: the hero's heart grows with it
+        this.maxHp = heroHearts();
+        this.hp = this.maxHp;
+        this.time.delayedCall(600, () => this.ui.toast(`❤ ${t('placeHeart')}`, '#ffb3c1'));
       }
       if (gift && !w.gifts?.includes(gift)) {
         (w.gifts ??= []).push(gift);
@@ -5395,6 +5612,8 @@ export class LevelScene extends Phaser.Scene {
         b.setVelocity(0, b.allowGravity ? b.velocity.y : 0);
         continue;
       }
+      // the great ones gather themselves for the next blow sooner
+      if (e.boss && this.bossAwake) e.timer -= dt * (BOSS_PACE[difficulty()] - 1);
       if (GREATS[e.kind]) {
         this.updateGreat(e, dt, dx, dist);
         continue;
@@ -6256,7 +6475,7 @@ export class LevelScene extends Phaser.Scene {
   private addAlly(key: string, x: number, y: number, guest = false): void {
     const s = this.glowy(this.add.sprite(x, y, key).play(`${key}-idle`).setDepth(6));
     const glow = this.glowy(this.add.image(x, y, 'glow').setBlendMode('ADD').setTint(0xfff2a8).setAlpha(0.22).setScale(0.7).setDepth(5));
-    this.allies.push({ s, glow, key, cd: 1 + Math.random(), guest });
+    this.allies.push({ s, glow, key, guest });
     this.sparks.explode(20, x, y);
     this.cameras.main.flash(120, 255, 255, 255, true);
   }
@@ -6283,30 +6502,7 @@ export class LevelScene extends Phaser.Scene {
       a.s.setFlipX(tp.flip);
       a.s.play(!seat && Math.abs(dx) > 0.6 ? `${a.key}-run` : `${a.key}-idle`, true);
       a.glow.setPosition(a.s.x, a.s.y);
-      // people help: they throw little sparks of light at nearby monsters
-      a.cd -= dt;
-      if (a.cd <= 0) {
-        a.cd = 1.2 + Math.random() * 0.8;
-        let best: Enemy | undefined;
-        let bd = 150;
-        for (const o of this.enemies.getChildren()) {
-          const e = o as Enemy;
-          const d = Phaser.Math.Distance.Between(a.s.x, a.s.y, e.x, e.y);
-          if (e.active && e.kind !== 'cannon' && d < bd) {
-            bd = d;
-            best = e;
-          }
-        }
-        if (best) {
-          const s = this.physics.add.image(a.s.x, a.s.y - 4, 'allyBolt');
-          this.allyShots.add(s);
-          this.glowy(s);
-          s.setDepth(8).setData('life', 1);
-          const ang = Phaser.Math.Angle.Between(a.s.x, a.s.y - 4, best.x, best.y);
-          s.setVelocity(Math.cos(ang) * 200, Math.sin(ang) * 200);
-          a.s.play(`${a.key}-cast`, true);
-        }
-      }
+      // they cast nothing: only you have the magic, but with them near it is stronger (see power)
     });
   }
 
@@ -6579,6 +6775,26 @@ export class LevelScene extends Phaser.Scene {
       this.fadeOut('Level', { level: to.to, door: to.at });
       return;
     }
+  }
+
+  /** Every place hides a heart of light up high, where only who explores looks: the highest ground in its middle. */
+  private hideHeart(): void {
+    const id = `heart${100 + this.def.id}`;
+    if (world().items.includes(id)) return;
+    const cols = Math.floor(this.worldW / TILE);
+    const mid = cols * 0.6;
+    // away from the other things to find
+    const found = (this.pickups.getChildren() as Phaser.Physics.Arcade.Image[]).filter((o) => o.getData('kind') === 'item').map((o) => o.x / TILE);
+    let best: [number, number] | undefined;
+    for (let tx = Math.floor(cols * 0.25); tx < cols * 0.85; tx++) {
+      if (this.def.trials?.some(([a, b]) => tx >= a && tx <= b) || found.some((f) => Math.abs(f - tx) < 40)) continue;
+      for (let ty = 3; ty < this.nRows - 1; ty++) {
+        if (!this.layer.getTileAt(tx, ty) || this.layer.getTileAt(tx, ty - 1) || this.layer.getTileAt(tx, ty - 2)) continue;
+        if (!best || ty < best[1] || (ty === best[1] && Math.abs(tx - mid) < Math.abs(best[0] - mid))) best = [tx, ty];
+        break;
+      }
+    }
+    if (best) this.addItem(id, best[0] * TILE + TILE / 2, best[1] * TILE - 10);
   }
 
   /** An object to find: it stays with you for good, and some spells need it. */

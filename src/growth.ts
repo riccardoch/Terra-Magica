@@ -18,14 +18,15 @@ export function heroLevel(): number {
 export function hasGift(id: string): boolean {
   return !!world().gifts?.includes(id);
 }
-/** Hearts: five, one more every two levels, one for each heart of light found, two from the Star. */
+/** Hearts: three, one for each great one healed (a place saved), one for each heart of light found, two from the Star. */
 export function heroHearts(): number {
   const w = world();
-  return Math.min(12, 5 + Math.floor((heroLevel() - 1) / 2) + w.items.filter((i) => i.startsWith('heart')).length + (hasGift('star') ? 2 : 0));
+  const healed = w.flags.filter((f) => f.startsWith('greatok:')).length;
+  return Math.min(12, 3 + healed + w.items.filter((i) => i.startsWith('heart')).length + (hasGift('star') ? 2 : 0));
 }
 /** What a new level brings, as i18n keys. */
 export function levelPerks(level: number): string[] {
-  const out = [level % 2 ? 'lvHeart' : 'lvFlow'];
+  const out = ['lvFlow'];
   if ((level - 1) % 4 === 0) out.push('lvMight');
   return out;
 }

@@ -359,7 +359,7 @@ export class UIScene extends Phaser.Scene {
     this.barSel = L.selected;
     this.barOff = Math.max(0, Math.min(this.barOff, list.length - vis));
     const off = this.barOff;
-    const sig = `${list.join(',')}|${L.selected}|${lastDevice}|${pw}|${off}|${touch}`;
+    const sig = `${list.join(',')}|${L.selected}|${L.padSpell(1)}|${L.padSpell(2)}|${lastDevice}|${pw}|${off}|${touch}`;
     if (sig === this.spellSig) return;
     this.spellSig = sig;
     const c = this.spellBar;
@@ -415,7 +415,7 @@ export class UIScene extends Phaser.Scene {
         });
         c.add(z);
       }
-      const key = slotKey(i);
+      const key = this.keyFor(id, i);
       if (key) c.add(txt(this, x - (key.length > 1 ? 10 : 16), 116, key, key.length > 1 ? 12 : 18, '#fff2a8').setOrigin(0.5));
     });
     c.add([name, hint]);
@@ -500,7 +500,8 @@ export class UIScene extends Phaser.Scene {
         c.add(glow);
       }
       c.add(this.add.image(sx, sy, 'spellIcons', SPELLS[id].icon).setScale(on ? 3.4 : 2.6).setAlpha(on ? 1 : 0.75));
-      if (slotKey(i)) c.add(txt(this, sx - 26, sy - 26, slotKey(i), slotKey(i).length > 1 ? 12 : 16, '#fff2a8').setOrigin(0.5));
+      const key = this.keyFor(id, i);
+      if (key) c.add(txt(this, sx - 26, sy - 26, key, key.length > 1 ? 12 : 16, '#fff2a8').setOrigin(0.5));
     });
     // in the middle: the name, what it costs, how to confirm
     const id = list[w.sel];
@@ -509,10 +510,16 @@ export class UIScene extends Phaser.Scene {
     name.setShadow(0, 0, '#' + SPELLS[id].color.toString(16).padStart(6, '0'), 10, true, true);
     const cost = SPELLS[id].cost;
     const costText = txt(this, x, y + 4, cost ? `✦ ${cost}${id === 'carpet' ? t('perSecond') : ''}` : t('free'), 17, '#d8b4ff').setOrigin(0.5);
-    const parts = w.sticky ? [t('wheelConfirm'), '{fire}'] : [t('wheelRelease'), '{cycle}'];
+    // on the controller X, Y or B puts the spell on that button
+    const parts = lastDevice === 'gamepad' ? [t('wheelPad'), '#X', '#Y', '#B'] : w.sticky ? [t('wheelConfirm'), '{fire}'] : [t('wheelRelease'), '{cycle}'];
     const hint = keyHint(this, 0, y + 36, parts, lastDevice, 14);
     hint.setX(x - hint.width / 2);
     c.add([name, costText, hint]);
+  }
+
+  /** The key or button that casts a spell (`i`: its place in the bar). On the controller, X, Y and B come first. */
+  private keyFor(id: SpellId, i: number, device: Device = lastDevice): string {
+    return (device === 'gamepad' && this.level.padButtonOf(id)) || slotKey(i, device);
   }
 
   /**
@@ -523,9 +530,10 @@ export class UIScene extends Phaser.Scene {
     const how = SPELLS[id].how;
     const slot = this.level.usableSpells().indexOf(id);
     // keyboard, gamepad: the first spells have their own key, which casts them straight away
-    if (slot >= 0 && !chosen && slotKey(slot, device)) return [`#${slotKey(slot, device)}`];
+    const key = slot >= 0 ? this.keyFor(id, slot, device) : '';
+    if (key && !chosen) return [`#${key}`];
     // touch: a tap on its icon chooses it (said once, in its own row), so only the cast is shown
-    if (chosen || device === 'touch' || id === 'carpet' || id === 'swarm' || id === 'voice') return how;
+    if (chosen || device === 'touch' || (id === 'carpet' && device !== 'gamepad') || id === 'swarm' || id === 'voice') return how;
     // gamepad: hold the wheel button to choose it, then cast
     return ['hold', '{cycle}', '→', ...how];
   }
@@ -1216,7 +1224,7 @@ export class UIScene extends Phaser.Scene {
       const x = W / 2 + ((i % cols) - 1) * (bw + 10);
       const y = 124 + Math.floor(i / cols) * stepY;
       // on touch the first two spells that are cast with the magic buttons sit on them: the big one, then the small one
-      const key = touch ? (id === cast[0] ? '✦ 1' : id === cast[1] ? '✦ 2' : '') : id === 'carpet' && !slotKey(i) ? '' : slotKey(i);
+      const key = touch ? (id === cast[0] ? '✦ 1' : id === cast[1] ? '✦ 2' : '') : id === 'carpet' && !this.keyFor(id, i) ? '' : this.keyFor(id, i);
       const b = button(this, x, y, bw, Math.min(48, stepY - 6), `     ${t(`sp_${id}_name`)}${key ? `  [${key}]` : ''}`, () => {
         if (!first) return this.showSpellKeys(id);
         if (first !== id) {

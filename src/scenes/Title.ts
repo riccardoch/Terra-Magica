@@ -201,7 +201,7 @@ export class TitleScene extends Phaser.Scene {
       this.scene.restart();
     }, 0x4a3a7a, 20);
 
-    txt(this, W - 12, H - 10, `v1.1 (24) · ${H * RES}p`, 14, '#8f86b8').setOrigin(1, 1);
+    txt(this, W - 12, H - 10, `v1.1 (26) · ${H * RES}p`, 14, '#8f86b8').setOrigin(1, 1);
     this.input.once('pointerdown', () => sfx.unlock());
   }
 

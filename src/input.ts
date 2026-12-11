@@ -61,8 +61,8 @@ export const KEYS: Record<Device, Record<string, string>> = {
     jump: 'A',
     fire: 'X',
     aim: '▲',
-    talk: 'Y',
-    carpet: 'B',
+    talk: 'A',
+    carpet: 'X',
     morph: 'RB',
     cycle: 'LB',
     pause: 'Start',
@@ -88,7 +88,7 @@ export const KEYS: Record<Device, Record<string, string>> = {
 /** The key that casts the spell in slot `i` of the bar on a device ('' where it has none). */
 export function slotKey(i: number, device: Device = lastDevice): string {
   if (device === 'keyboard') return i < 9 ? String(i + 1) : i === 9 ? '0' : '';
-  if (device === 'gamepad') return ['R▲', 'R▶', 'R▼', 'R◀', 'L3', 'R3'][i] ?? '';
+  if (device === 'gamepad') return ['', '', '', 'R▲', 'R▶', 'R▼', 'R◀', 'L3', 'R3'][i] ?? '';
   return '';
 }
 

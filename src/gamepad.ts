@@ -2,9 +2,10 @@
  * Gamepad / joystick support.
  * Each pad button is translated into the keyboard key that already does the same thing,
  * so every scene (menus, dialogues, pause, levels) works with a controller for free.
- * Standard mapping: d-pad or left stick = arrows, A = jump / confirm, X or RT = magic,
- * Y = talk, RB = animal shape, B = flying carpet, LB = spell wheel, Start = pause, Select = controls.
- * The buttons nothing else uses cast a spell each: right stick up, right, down, left = spells 1-4, L3 and R3 = 5 and 6.
+ * Standard mapping: d-pad or left stick = arrows, A = jump / confirm (and talk where the speech bubble shows),
+ * X or RT, Y and B = three magic buttons (each casts the spell put on it with the wheel), RB = animal shape,
+ * LB or LT = spell wheel, Start = pause, Select = controls.
+ * Right stick up, right, down, left = spells 4-7 of the bar, L3 and R3 = 8 and 9.
  */
 import { setDevice } from './input';
 
@@ -15,18 +16,18 @@ const KEYS: Record<string, [string, number]> = {
   down: ['ArrowDown', 40],
   a: [' ', 32],
   x: ['x', 88],
-  y: ['e', 69],
-  b: ['c', 67],
+  y: ['v', 86],
+  b: ['b', 66],
   lb: ['q', 81],
   rb: ['f', 70],
   start: ['Escape', 27],
   select: ['h', 72],
-  s1: ['1', 49],
-  s2: ['2', 50],
-  s3: ['3', 51],
-  s4: ['4', 52],
-  s5: ['5', 53],
-  s6: ['6', 54],
+  s1: ['4', 52],
+  s2: ['5', 53],
+  s3: ['6', 54],
+  s4: ['7', 55],
+  s5: ['8', 56],
+  s6: ['9', 57],
 };
 
 const held: Record<string, boolean> = {};

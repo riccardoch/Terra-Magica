@@ -24,6 +24,8 @@ export interface World {
   forms?: string[];
   /** Animals freed that still wait for their berries of light (how many each has had): then they teach their shape. */
   asks?: Record<string, number>;
+  /** Animals freed that wait for their cub, held by a monster nearby, before they come with you. */
+  cubs?: string[];
   /** The light gathered by healing: the hero grows with it (see growth.ts). */
   xp?: number;
   /** Gifts left by the great polluters once healed (see GIFTS in growth.ts). */
@@ -63,6 +65,8 @@ export interface Save {
   feathers?: number[]; // the Custodi's words found, by level
   /** The player's own order of the spells: it decides which key or button casts each one (see spellOrder). */
   spellOrder?: SpellId[];
+  /** Controller: the spells put on Y and B with the wheel (null: the next one in order). */
+  padSpells?: (SpellId | null)[];
   world?: World;
 }
 
